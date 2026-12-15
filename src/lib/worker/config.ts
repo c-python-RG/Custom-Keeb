@@ -136,7 +136,14 @@ export interface SpecificCuttleform<S> {
     footDiameter: number
     footHeight: number
   }
+  customHardware?: CustomHardwareOptions
   shell: S
+}
+
+export interface CustomHardwareOptions {
+  tripodMount: boolean
+  magneticLifters: boolean
+  batteryCradle: boolean
 }
 
 export type Cuttleform = SpecificCuttleform<AnyShell>

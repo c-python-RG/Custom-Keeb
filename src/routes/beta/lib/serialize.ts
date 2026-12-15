@@ -8,6 +8,7 @@ import manuform from '$assets/manuform.json' with { type: 'json' }
 import { cuttleConf, type CuttleformProto } from '$lib/worker/config'
 import { toCosmosConfig } from '$lib/worker/config.cosmos'
 import { decodeConfigIdk, encodeCosmosConfig, serializeCosmosConfig } from '$lib/worker/config.serialize'
+import { createCustomImprintConfig } from '$lib/customImprint'
 import { strFromU8, strToU8, unzlibSync, zlibSync } from 'fflate'
 
 type Obj = Record<string, any>
@@ -98,7 +99,7 @@ function clone(a: any) {
 function defaultFallback(): State {
   return {
     keyboard: 'cm',
-    options: decodeConfigIdk(DEFAULT_CM),
+    options: createCustomImprintConfig(),
   }
 }
 

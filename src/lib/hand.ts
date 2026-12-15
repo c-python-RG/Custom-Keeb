@@ -271,7 +271,42 @@ export class SolvedHand {
     const targetFromFirstLimb = new Vector3().copy(target).applyMatrix4(worldToFirstLimb)
     const reach = targetFromFirstLimb.length() / scale
     const maxreach = joints[1].length + joints[2].length + joints[3].length
-    if (reach > maxreach) return false // The target is out of reach
+    if (reach > maxreach) {
+      if (finger !== 'thumb') return false // The target is out of reach
+      // Allow thumb CMC saddle joint (joints[0]) opposition/abduction to reach thumb cluster targets
+      const worldToCmc = new Matrix4()
+        .premultiply(joints[0].Vinv)
+        .premultiply(this.position)
+        .invert()
+      const targetFromCmc = new Vector3().copy(target).applyMatrix4(worldToCmc)
+      const cmcReach = targetFromCmc.length() / scale
+      const l0 = joints[0].length
+      const l1 = joints[1].length
+      const l23 = joints[2].length + joints[3].length
+      const clampedReach = Math.min(cmcReach, (l0 + l1 + l23) * 0.995)
+      const cmcDir = targetFromCmc.clone().normalize()
+      const zCmc = Math.asin(Math.max(-0.99, Math.min(0.99, cmcDir.y)))
+      const yCmc = Math.asin(Math.max(-0.99, Math.min(0.99, cmcDir.z / -Math.cos(zCmc))))
+      const zAxisCmc = new Vector3(Math.sin(yCmc), 0, Math.cos(yCmc))
+      zAxisCmc.addScaledVector(cmcDir, -cmcDir.dot(zAxisCmc)).normalize()
+      const yAxisCmc = new Vector3().crossVectors(zAxisCmc, cmcDir)
+      const cmcLocal = new Matrix4().makeBasis(cmcDir, yAxisCmc, zAxisCmc)
+      const th0 = cyclicQuadAngle(l0, l1, l23, clampedReach)
+      const th1 = cyclicQuadAngle(l1, l23, clampedReach, l0)
+      const th2 = cyclicQuadAngle(l23, clampedReach, l0, l1)
+      this.matrices[finger] = [
+        new Matrix4().makeRotationAxis(Z_AXIS, th0).premultiply(cmcLocal),
+        new Matrix4().makeRotationAxis(Z_AXIS, -Math.PI + th1),
+        new Matrix4().makeRotationAxis(Z_AXIS, -Math.PI + th2 * 0.6),
+        new Matrix4().makeRotationAxis(Z_AXIS, -th2 * 0.4),
+      ]
+      return [
+        new Vector3(0, yCmc, zCmc + th0),
+        new Vector3(0, 0, -Math.PI + th1),
+        new Vector3(0, 0, -Math.PI + th2 * 0.6),
+        new Vector3(0, 0, -th2 * 0.4),
+      ]
+    }
 
     const theta1 = cyclicQuadAngle(joints[1].length, joints[2].length, joints[3].length, reach)
     const theta2 = cyclicQuadAngle(joints[2].length, joints[3].length, reach, joints[1].length)

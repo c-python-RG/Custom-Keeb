@@ -6,7 +6,7 @@ import type { ClusterName, ClusterType, Connector, Layout, PartVariant, ScrewFla
 import { decodeClusterFlags, encodeClusterFlags } from '$target/cosmosStructs'
 import type { Curvature } from '$target/proto/cosmos'
 import { Matrix4, Vector3 } from 'three'
-import { type AnyShell, curvature, type Cuttleform, type CuttleKey, decodeTuple, encodeTuple, type FullCuttleform, type KeyboardSide, type Keycap, matrixToRPY, tupleToRot, tupleToXYZ } from './config'
+import { type AnyShell, curvature, type CustomHardwareOptions, type Cuttleform, type CuttleKey, decodeTuple, encodeTuple, type FullCuttleform, type KeyboardSide, type Keycap, matrixToRPY, tupleToRot, tupleToXYZ } from './config'
 import { decodePartType, encodePartType, KEYBOARD_DEFAULTS, LETTERS } from './config.serialize'
 import Trsf from './modeling/transformation'
 import { capitalize, DefaultMap, match, objEntries, objKeys, sum, TallyMap, trimUndefined } from './util'
@@ -114,6 +114,7 @@ export type CosmosKeyboard =
     connectors: ConnectorMaybeCustom[]
     mirrorConnectors: boolean
     plate: Cuttleform['plate']
+    customHardware?: CustomHardwareOptions
     layout: Layout
   }
   & ScrewFlags
@@ -515,6 +516,7 @@ export function sideFromCosmosConfig(c: CosmosKeyboard, side: KeyboardSide, flip
     wristRestOrigin: new ETrsf().translate(wrPos[0] / 10, wrPos[1] / 10, wrPos[2] / 10),
     shell: c.shell,
     plate: c.plate,
+    customHardware: c.customHardware ? { ...c.customHardware } : undefined,
   }
   const clusters: CosmosCluster[] = c.clusters.filter(c => side == 'unibody' || c.side == side)
   // Add mirrored fingers

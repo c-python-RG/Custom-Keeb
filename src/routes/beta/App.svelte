@@ -67,6 +67,7 @@
   import ViewerDev from './lib/viewers/ViewerDev.svelte'
   import DownloadDialog from './lib/dialogs/DownloadDialog.svelte'
   import { fromCosmosConfig, toFullCosmosConfig, type CosmosKeyboard } from '$lib/worker/config.cosmos'
+  import { createCustomImprintConfig } from '$lib/customImprint'
   import KeyboardModel from '$lib/3d/KeyboardModel.svelte'
   import { updateReferenceModels, type FullKeyboardMeshes } from './lib/viewers/viewer3dHelpers'
   import { notNull, objEntriesNotNull, objKeys } from '$lib/worker/util'
@@ -242,6 +243,7 @@
             ...c.left,
             shell: { ...c.left.shell },
             plate: c.left.plate ? { ...c.left.plate } : undefined,
+            customHardware: c.left.customHardware ? { ...c.left.customHardware } : undefined,
           }
         : undefined,
       right: c.right
@@ -249,6 +251,7 @@
             ...c.right,
             shell: { ...c.right.shell },
             plate: c.right.plate ? { ...c.right.plate } : undefined,
+            customHardware: c.right.customHardware ? { ...c.right.customHardware } : undefined,
           }
         : undefined,
       center: c.center
@@ -256,6 +259,7 @@
             ...c.center,
             shell: { ...c.center.shell },
             plate: c.center.plate ? { ...c.center.plate } : undefined,
+            customHardware: c.center.customHardware ? { ...c.center.customHardware } : undefined,
           }
         : undefined,
       unibody: c.unibody
@@ -263,6 +267,7 @@
             ...c.unibody,
             shell: { ...c.unibody.shell },
             plate: c.unibody.plate ? { ...c.unibody.plate } : undefined,
+            customHardware: c.unibody.customHardware ? { ...c.unibody.customHardware } : undefined,
           }
         : undefined,
     }
@@ -1051,6 +1056,103 @@
           <div>
             <button class="infobutton" on:click={() => (bomView = true)}>View Bill of Materials</button>
           </div>
+        </div>
+
+        <div class="mt-3 mr-2 p-2.5 rounded border border-teal-500/40 bg-teal-500/5 text-xs space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-teal-600 dark:text-teal-300">Custom Imprint Suite</span>
+            <button
+              class="px-2 py-0.5 rounded bg-teal-600 text-white hover:bg-teal-500 font-medium"
+              on:click={() => {
+                const next = createCustomImprintConfig()
+                protoConfig.set(next)
+                config = fromCosmosConfig(next)
+              }}
+            >
+              Load Imprint (4+5 · 6-Thumb · Dual 34mm)
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              class="px-2 py-1 rounded bg-purple-500/20 hover:bg-purple-500/30 font-medium"
+              on:click={() => window.open('/scan2', '_blank')}
+            >
+              QR Hand Scan
+            </button>
+            <button
+              class="px-2 py-1 rounded bg-purple-500/20 hover:bg-purple-500/30 font-medium"
+              on:click={() => (showFit = true)}
+            >
+              Thumb + Hand Fit
+            </button>
+            <button
+              class="px-2 py-1 rounded bg-gray-500/20 hover:bg-gray-500/30 font-medium"
+              on:click={() => ($noWall = !$noWall)}
+            >
+              {$noWall ? 'Show Case Walls' : 'Inspect Inside / Base'}
+            </button>
+          </div>
+          {#if $protoConfig}
+            <div class="flex flex-col gap-1 pt-1 border-t border-teal-500/20">
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={$protoConfig.customHardware?.tripodMount ?? false}
+                  on:change={(e) => {
+                    const checked = e.currentTarget.checked
+                    protoConfig.update((c) => {
+                      c.customHardware = {
+                        tripodMount: checked,
+                        magneticLifters: c.customHardware?.magneticLifters ?? false,
+                        batteryCradle: c.customHardware?.batteryCradle ?? false,
+                      }
+                      return c
+                    })
+                    config = fromCosmosConfig($protoConfig)
+                  }}
+                />
+                <span>1/4"-20 Tripod Boss + MagSafe Groove</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={$protoConfig.customHardware?.magneticLifters ?? false}
+                  on:change={(e) => {
+                    const checked = e.currentTarget.checked
+                    protoConfig.update((c) => {
+                      c.customHardware = {
+                        tripodMount: c.customHardware?.tripodMount ?? false,
+                        magneticLifters: checked,
+                        batteryCradle: c.customHardware?.batteryCradle ?? false,
+                      }
+                      return c
+                    })
+                    config = fromCosmosConfig($protoConfig)
+                  }}
+                />
+                <span>4× M3 + 10×3mm Magnetic Lifter Pods</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={$protoConfig.customHardware?.batteryCradle ?? false}
+                  on:change={(e) => {
+                    const checked = e.currentTarget.checked
+                    protoConfig.update((c) => {
+                      c.customHardware = {
+                        tripodMount: c.customHardware?.tripodMount ?? false,
+                        magneticLifters: c.customHardware?.magneticLifters ?? false,
+                        batteryCradle: checked,
+                      }
+                      return c
+                    })
+                    config = fromCosmosConfig($protoConfig)
+                  }}
+                />
+                <span>800mAh LiPo (803040) + BMS Cradle</span>
+              </label>
+            </div>
+          {/if}
         </div>
 
         {#if flags.assembly && hasPro}

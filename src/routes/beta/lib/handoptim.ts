@@ -113,13 +113,18 @@ function refineIter(m: Matrix4, joints: Joints, targets: Record<Finger, Vector3>
   let totalError = 0
   let debug = new Matrix4()
   for (const f of objKeys(targets)) {
-    const x = new Vector3(joints[f][0].length * scale, 0, 0).applyMatrix4(joints[f][0].Vinv)
-    const length = (joints[f][1].length + joints[f][2].length + joints[f][3].length) * scale
+    const isThumb = f === 'thumb'
+    const x = isThumb
+      ? new Vector3(0, 0, 0)
+      : new Vector3(joints[f][0].length * scale, 0, 0).applyMatrix4(joints[f][0].Vinv)
+    const length = ((isThumb ? joints[f][0].length : 0) + joints[f][1].length + joints[f][2].length + joints[f][3].length) * scale
     const y = new Vector3().subVectors(targets[f], pos)
 
-    const Vt = new Matrix4().copy(joints[f][0].Vinv).multiply(
-      new Matrix4().makeTranslation(joints[f][0].length * scale, 0, 0),
-    ).multiply(joints[f][1].Vinv).invert()
+    const Vt = isThumb
+      ? new Matrix4().copy(joints[f][0].Vinv).invert()
+      : new Matrix4().copy(joints[f][0].Vinv).multiply(
+        new Matrix4().makeTranslation(joints[f][0].length * scale, 0, 0),
+      ).multiply(joints[f][1].Vinv).invert()
 
     // const jointVector = new Vector3().copy(y).applyMatrix4(
     // new Matrix4().multiplyMatrices(Vt, new Matrix4().makeRotationFromEuler(e).invert()),

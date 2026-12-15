@@ -1,4 +1,5 @@
 import type { TopoDS_Shell } from '$assets/replicad_single'
+import { applyCustomBottomPlateHardware } from './customHardware'
 import { BOARD_PROPERTIES, type BoardElement, boardElements, convertToCustomConnectors, holderOuterRadius, holderThickness, localHolderBounds, STOPPER_WIDTH } from '$lib/geometry/microcontrollers'
 import { SCREWS } from '$lib/geometry/screws'
 import { processPlate } from '@pro/art'
@@ -390,11 +391,15 @@ interface PlateParams {
   allWallCriticalPoints: Geometry['allWallCriticalPoints']
   plateArtOrigin: Geometry['plateArtOrigin']
   footPositions: Geometry['footPositions']
+  screwPositions?: Trsf[]
 }
 
-async function makeNormalPlate(c: Cuttleform, geo: PlateParams) {
+async function makeNormalPlate(c: Cuttleform, geo: PlateParams, applyHardware = true) {
   const sketch = plateSketch(c, geo).sketchOnPlane('XY')
-  const plate = sketch.extrude(-c.plateThickness) as Solid
+  let plate = sketch.extrude(-c.plateThickness) as Solid
+  if (applyHardware) {
+    plate = applyCustomBottomPlateHardware(c, geo, plate)
+  }
   const trsf = new Trsf().coordSystemChange(new Vector(), geo.worldX, geo.worldZ).pretranslate(0, 0, geo.bottomZ)
   const transformedPlate = trsf.transform(plate)
   if (c.plate && c.shell.type !== 'tilt') return await processPlate(c, geo as Geometry, transformedPlate)
@@ -407,7 +412,7 @@ async function makeAccentPlate(c: Cuttleform, geo: Geometry) {
   const sketch = plateSketch(c, geo, ACCENT_WIDTH).sketchOnPlane('XY')
   const trsf = new Trsf().coordSystemChange(new Vector(), geo.worldX, geo.worldZ).pretranslate(0, 0, geo.bottomZ)
   const plateUpper = trsf.transform((sketch as Sketch).clone().extrude(ACCENT_HEIGHT))
-  const plateLower = trsf.transform(sketch.extrude(-height) as Solid)
+  const plateLower = trsf.transform(applyCustomBottomPlateHardware(c, geo, sketch.extrude(-height) as Solid))
 
   const solidWallSurface = wallSolidSurface(c, geo, geo.allKeyCriticalPoints, geo.keyHolesTrsfs, geo.bottomZ, geo.worldZ, ACCENT_TOLERANCE)
   const splitter = new Splitter()
@@ -566,6 +571,7 @@ function tiltBotGeo(c: Cuttleform, geo: TiltGeometry): PlateParams {
     solveTriangularization: geo.solveTriangularization,
     plateArtOrigin: geo.plateArtOrigin,
     footPositions: geo.footPositions,
+    screwPositions: geo.bottomScrewPositions,
     allWallCriticalPoints: (offset?: number) =>
       geo.allWallCriticalPoints(offset).map(w => ({
         ...w,

@@ -1,102 +1,108 @@
 <script lang="ts">
-  import { decodeTuple, encodeTuple } from '$lib/worker/config'
   import { protoConfig } from '$lib/store'
-  import { createEventDispatcher, onMount } from 'svelte'
+  import { createEventDispatcher, onDestroy, onMount } from 'svelte'
   import { readHands, type HandData } from '$lib/handhelpers'
   import Icon from '$lib/presentation/Icon.svelte'
-  import { mdiHandBackLeft, mdiHandBackRight, mdiHelp } from '@mdi/js'
-  import { SolvedHand, FINGERS, type Joints } from '$lib/hand'
-  import { Matrix4, Vector3 } from 'three'
+  import { mdiCamera, mdiHandBackLeft, mdiHandBackRight, mdiQrcodeScan, mdiRuler } from '@mdi/js'
+  import { FINGERS, type Finger } from '$lib/hand'
   import HandFitViewTable from './HandFitViewTable.svelte'
-  import { mirrorCluster, type CosmosCluster, type CosmosKeyboard } from '$lib/worker/config.cosmos'
-  import type { Homing } from '$target/cosmosStructs'
+  import { mirrorCluster } from '$lib/worker/config.cosmos'
+  import {
+    applyFitToClusters,
+    applyHandDimensionsMM,
+    computeThumbAwareFit,
+    createBaselineHandData,
+    extractHandDimensionsMM,
+    type HandDimensionsMM,
+  } from '$lib/handFitEngine'
 
   let hands: HandData | undefined = undefined
   const dispatch = createEventDispatcher()
 
   let applyError: Error | undefined = undefined
+  let fitSpacingAndCurvature = true
+  let fitThumbCluster = true
+  let showRulerEditor = false
 
-  type Finger = (typeof FINGERS)[number]
-  function relativeStaggerFor(finger: Finger, joints: Joints, hand: SolvedHand) {
-    const angles = [5, 4, 9]
-    // hand.fkBy(finger, (i) => [(angles[i] / 180) * Math.PI, 0])
-    const mcpPos = new Vector3() // hand.worldPositions(finger, 1000)[1]
-    // const pos = hand.worldPositions(finger, 1000)
-    // const endPoint = pos[4]
-    let x = 0
-    let y = 0
-    let a = 0
-    angles.forEach((ang, i) => {
-      a += ang
-      x += joints[finger][i + 1].length * 1000 * Math.cos((a * Math.PI) / 180)
-      y -= joints[finger][i + 1].length * 1000 * Math.sin((a * Math.PI) / 180)
-      console.log(finger, joints[finger][i + 1].length * 1000, a, x, y)
-    })
-    return [x, y]
+  let leftDims: HandDimensionsMM | undefined
+  let rightDims: HandDimensionsMM | undefined
+
+  const FINGER_LABELS: Record<Finger, string> = {
+    thumb: 'Thumb (CMC/Prox/Mid/Dist)',
+    indexFinger: 'Index',
+    middleFinger: 'Middle',
+    ringFinger: 'Ring',
+    pinky: 'Pinky',
   }
 
-  type Staggers = Partial<Record<Finger, Vector3>>
-  function staggers(j: Joints): Partial<Staggers> {
-    const hand = new SolvedHand(j, new Matrix4())
-    const [indexX, indexY] = relativeStaggerFor('indexFinger', j, hand)
-    const [middleX, middleY] = relativeStaggerFor('middleFinger', j, hand)
-    const [ringX, ringY] = relativeStaggerFor('ringFinger', j, hand)
-    const [pinkyX, pinkyY] = relativeStaggerFor('pinky', j, hand)
-
-    // const xAvg = (indexX + middleX + ringX + pinkyX) / 4
-    // const yMax = Math.max(indexY, middleY, ringY, pinkyY)
-
-    return {
-      indexFinger: new Vector3(0, indexX - indexX, indexY - indexY),
-      middleFinger: new Vector3(0, middleX - indexX, middleY - indexY),
-      ringFinger: new Vector3(0, ringX - indexX, ringY - indexY),
-      pinky: new Vector3(0, pinkyX - indexX, pinkyY - indexY),
+  function refreshFromStorage() {
+    hands = readHands()
+    if (hands) {
+      leftDims = extractHandDimensionsMM(hands.left)
+      rightDims = extractHandDimensionsMM(hands.right)
     }
   }
 
+  function loadBaselineHand() {
+    const baseline = createBaselineHandData()
+    localStorage.setItem('cosmosHands', JSON.stringify([baseline]))
+    refreshFromStorage()
+    showRulerEditor = true
+  }
+
+  function saveManualDimensions() {
+    if (!hands || !leftDims || !rightDims) return
+    const updated: HandData = {
+      ...hands,
+      version: 2,
+      time: new Date().toISOString(),
+      left: applyHandDimensionsMM(hands.left, leftDims),
+      right: applyHandDimensionsMM(hands.right, rightDims),
+    }
+    localStorage.setItem('cosmosHands', JSON.stringify([updated]))
+    refreshFromStorage()
+  }
+
+  function onStorageOrFocus() {
+    refreshFromStorage()
+  }
+
   onMount(() => {
-    hands = readHands()
+    refreshFromStorage()
+    window.addEventListener('focus', onStorageOrFocus)
+    window.addEventListener('storage', onStorageOrFocus)
   })
 
-  const encodeStagger = (stagger: Vector3, flip = false) =>
-    encodeTuple([
-      Math.round(stagger.x * (flip ? -10 : 10)),
-      Math.round(stagger.y * 10),
-      Math.round(stagger.z * 10),
-    ])
+  onDestroy(() => {
+    window.removeEventListener('focus', onStorageOrFocus)
+    window.removeEventListener('storage', onStorageOrFocus)
+  })
 
-  function findColumnByHoming(cluster: CosmosCluster, home: Homing) {
-    return cluster.clusters.find((cluster) => cluster.keys.find((k) => k.profile.home == home))
-  }
-
-  function setStaggersCluster(cluster: CosmosCluster, staggers: Staggers, flip = false) {
-    findColumnByHoming(cluster, 'index')!.position = encodeStagger(staggers.indexFinger!, flip)
-    findColumnByHoming(cluster, 'middle')!.position = encodeStagger(staggers.middleFinger!, flip)
-    findColumnByHoming(cluster, 'ring')!.position = encodeStagger(staggers.ringFinger!, flip)
-    findColumnByHoming(cluster, 'pinky')!.position = encodeStagger(staggers.pinky!, flip)
-  }
+  $: leftFit = hands ? computeThumbAwareFit(hands.left) : undefined
+  $: rightFit = hands ? computeThumbAwareFit(hands.right) : undefined
 
   function apply(side?: 'left' | 'right') {
     try {
+      saveManualDimensions()
       protoConfig.update((c) => {
-        const rightSide = c.clusters.find((c) => c.name == 'fingers' && c.side == 'right')
-        const leftSide = c.clusters.find((c) => c.name == 'fingers' && c.side == 'left')
-        if (side == 'right' || side == 'left') {
-          const stagger = staggers(hands![side])
-          if (rightSide) setStaggersCluster(rightSide, stagger)
-          if (leftSide) setStaggersCluster(leftSide, stagger, true)
-        } else {
-          const staggerLeft = staggers(hands!.left)
-          const staggerRight = staggers(hands!.right)
-          setStaggersCluster(rightSide!, staggerRight)
-          if (leftSide) {
-            setStaggersCluster(leftSide, staggerLeft, true)
-          } else {
-            // Mirror the right cluster to the left, then set its size
-            const newLeftSide = mirrorCluster(rightSide!, c)
-            setStaggersCluster(newLeftSide, staggerLeft, true)
-            c.clusters.splice(2, 0, newLeftSide)
-          }
+        const rightSide = c.clusters.find((cl) => cl.name == 'fingers' && cl.side == 'right')
+        if (!c.clusters.find((cl) => cl.name == 'fingers' && cl.side == 'left') && rightSide) {
+          c.clusters.splice(2, 0, mirrorCluster(rightSide, c))
+        }
+        const rightThumb = c.clusters.find((cl) => cl.name == 'thumbs' && cl.side == 'right')
+        if (!c.clusters.find((cl) => cl.name == 'thumbs' && cl.side == 'left') && rightThumb) {
+          c.clusters.push(mirrorCluster(rightThumb, c))
+        }
+
+        if (side === 'left' && leftFit) {
+          applyFitToClusters(c, leftFit, 'left', { fitSpacingAndCurvature, fitThumbCluster })
+          applyFitToClusters(c, leftFit, 'right', { fitSpacingAndCurvature, fitThumbCluster })
+        } else if (side === 'right' && rightFit) {
+          applyFitToClusters(c, rightFit, 'left', { fitSpacingAndCurvature, fitThumbCluster })
+          applyFitToClusters(c, rightFit, 'right', { fitSpacingAndCurvature, fitThumbCluster })
+        } else if (leftFit && rightFit) {
+          applyFitToClusters(c, leftFit, 'left', { fitSpacingAndCurvature, fitThumbCluster })
+          applyFitToClusters(c, rightFit, 'right', { fitSpacingAndCurvature, fitThumbCluster })
         }
         return c
       })
@@ -107,45 +113,89 @@
   }
 </script>
 
-<div class="bg-amber-200 m-4 rounded px-4 py-2 dark:bg-yellow-700">
-  Hand Fitting is released as beta feature. Please consider tuning the parameters aftwards, using the
-  Hand 3d model as a guide.
+<div class="bg-amber-200 m-4 rounded px-4 py-2 dark:bg-yellow-700 text-sm">
+  Thumb-Aware Hand Fitting: uses your <b>/scan2</b> phone-QR + screen-grid scan or millimeter ruler
+  inputs to fit finger staggers, spacing, curvature, and <b>thumb cluster position</b> (keeping
+  clearance around the 34mm trackball).
 </div>
 
-{#if hands}
+<div class="flex flex-wrap justify-center gap-2 mx-4 mb-4">
+  <button class="button flex items-center gap-2 text-sm" on:click={() => window.open('/scan2', '_blank')}>
+    <Icon path={mdiQrcodeScan} /> Phone QR + Grid Scan (/scan2)
+  </button>
+  <button class="button flex items-center gap-2 text-sm" on:click={() => window.open('/scan', '_blank')}>
+    <Icon path={mdiCamera} /> Webcam Scan (/scan)
+  </button>
+  <button class="button flex items-center gap-2 text-sm" on:click={loadBaselineHand}>
+    <Icon path={mdiRuler} /> {hands ? 'Reset Baseline Hand (mm)' : 'Load Baseline Hand (mm)'}
+  </button>
+</div>
+
+{#if hands && leftFit && rightFit}
   <div class="m-4">
-    <div class="max-w-prose mx-auto">
-      The following parameters are recommended for your hand. These will change the relative up/down
-      (height) and forward/backwards (Y) offsets of the columns. Clicking Apply will reset all
-      modifications you've made to the upper keys.
+    <div class="flex flex-wrap justify-center gap-6 mb-4 text-sm">
+      <label class="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" bind:checked={fitThumbCluster} />
+        Fit Thumb Cluster (Trackball-Safe)
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" bind:checked={fitSpacingAndCurvature} />
+        Scale Spacing &amp; Curvature ({rightFit.horizontalSpacing}×{rightFit.verticalSpacing}mm, {rightFit.curvatureB}°)
+      </label>
+      <button class="underline text-teal-600 dark:text-teal-300" on:click={() => (showRulerEditor = !showRulerEditor)}>
+        {showRulerEditor ? 'Hide mm Ruler Editor' : 'Fine-Tune Bone Lengths (mm)'}
+      </button>
     </div>
-    <div class="max-w-prose mx-auto mt-2">
-      This does not change horizontal/vertical spacing or anything about the thumb cluster (placement or
-      spacing). You should tune those yourself using the Hand 3D model. You will likely find the default
-      spacing too large.
-    </div>
-    <div class="flex justify-around my-6">
+
+    {#if showRulerEditor && leftDims && rightDims}
+      <div class="bg-gray-100 dark:bg-gray-800 rounded p-3 mb-4 text-xs overflow-x-auto">
+        <div class="flex justify-between items-center mb-2">
+          <span class="font-semibold">Bone Lengths in mm (Metacarpal/CMC, Proximal, Middle, Distal)</span>
+          <button class="button py-1 px-2 text-xs" on:click={saveManualDimensions}>Update Preview</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {#each [{ label: 'Left Hand (mm)', dims: leftDims }, { label: 'Right Hand (mm)', dims: rightDims }] as sideEntry}
+            <div>
+              <div class="font-semibold text-teal-600 dark:text-teal-300 mb-1">{sideEntry.label}</div>
+              {#each FINGERS as f}
+                <div class="flex items-center gap-1 mb-1">
+                  <span class="w-36 truncate">{FINGER_LABELS[f]}</span>
+                  {#each [0, 1, 2, 3] as idx}
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="5"
+                      max="100"
+                      class="w-12 px-1 py-0.5 rounded bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600"
+                      bind:value={sideEntry.dims[f][idx]}
+                      on:change={saveManualDimensions}
+                    />
+                  {/each}
+                </div>
+              {/each}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <div class="flex flex-wrap justify-around gap-4 my-4">
       <div>
-        <h3 class="text-xl text-teal-500 dark:text-teal-300 font-semibold mb-2 ml-7">LEFT STAGGER</h3>
-        <HandFitViewTable stagger={staggers(hands.left)} />
+        <h3 class="text-lg text-teal-500 dark:text-teal-300 font-semibold mb-1 ml-7">
+          LEFT FIT (Thumb {leftFit.thumbReachMM}mm)
+        </h3>
+        <HandFitViewTable stagger={leftFit.staggers} />
       </div>
       <div>
-        <h3 class="text-xl text-teal-500 dark:text-teal-300 font-semibold mb-2 ml-7">RIGHT STAGGER</h3>
-        <HandFitViewTable stagger={staggers(hands.right)} />
+        <h3 class="text-lg text-teal-500 dark:text-teal-300 font-semibold mb-1 ml-7">
+          RIGHT FIT (Thumb {rightFit.thumbReachMM}mm)
+        </h3>
+        <HandFitViewTable stagger={rightFit.staggers} />
       </div>
     </div>
   </div>
 
-  <div class="text-center my-4">
-    <a
-      class="text-gray-700 dark:text-gray-400 hover:text-teal-500 hover:dark:text-teal-300 hover:underline"
-      href="https://ryanis.cool/cosmos/docs/hand-fitting"
-    >
-      How are these calculated?
-    </a>
-  </div>
-
-  <div class="text-center mt-6">
+  <div class="text-center mt-4">
     <p class="flex justify-center gap-4 items-center">
       <button
         class="button flex items-center gap-2 h-9 text-sm font-medium!"
@@ -154,7 +204,7 @@
         <Icon path={mdiHandBackLeft} /> Apply Left To Both
       </button>
       <button class="button flex items-center gap-2" on:click={() => apply()}>
-        <Icon path={mdiHandBackRight} /> Apply
+        <Icon path={mdiHandBackRight} /> Apply Both (Thumb + Fingers)
       </button>
       <button
         class="button flex items-center gap-2 h-9 text-sm font-medium!"
@@ -163,6 +213,10 @@
         <Icon path={mdiHandBackRight} /> Apply Right To Both
       </button>
     </p>
+  </div>
+{:else}
+  <div class="text-center text-sm opacity-80 m-6">
+    No hand scan saved yet. Click <b>Phone QR + Grid Scan (/scan2)</b> above (or <b>Load Baseline Hand (mm)</b> to enter ruler measurements directly).
   </div>
 {/if}
 
